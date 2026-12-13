@@ -1,2 +1,70 @@
 # INSAF-NOBAR-YSU
-Nobar YSUFilm "The Sun Gazer", CGV Cinema Fx Sudirman, Sabtu 26 Des 2026, jam 9.30
+
+Aplikasi pemesanan tiket **NOBAR AMAL "The Sun Gazer"** — CGV fX Sudirman, Sabtu 26 Desember 2026, pukul 09.30 WIB.
+Harga **Rp 100.000** per kursi (tiket + donasi Palestina). Penyelenggara: Yayasan Satu Umat · Silah Ukhuwah Majelis 70.
+
+## Fitur
+
+1. **Halaman info film** bergaya halaman judul layanan streaming: backdrop poster, judul, jadwal, harga, cara pesan, dan info pembayaran.
+2. **Data pemesan wajib**: pemesan mengisi nama dan nomor WhatsApp (divalidasi, format Indonesia) sebelum bisa membuka halaman pilih kursi.
+3. **Denah kursi interaktif** sesuai denah studio (baris J–B kursi 3–17, baris A kursi 1–18; total 138 kursi). Nomor kursi bisa diklik langsung, lengkap dengan tombol zoom `F / + / -`.
+4. **Kursi terkunci**: kursi yang sudah dipesan tidak bisa diklik atau dipesan lagi. Server menolak pemesanan ganda dan denah diperbarui otomatis setiap 5 detik.
+5. **Halaman sukses**: notifikasi pemesanan berhasil, kode pemesanan, rincian kursi dan total, instruksi transfer ke Bank Muamalat, serta tombol konfirmasi via WhatsApp. Di halaman yang sama ada tombol **Dashboard Admin**.
+6. **Dashboard admin** (login khusus admin) berisi statistik, daftar pemesanan (cari & filter), tandai lunas, batalkan pemesanan (kursi kembali tersedia), denah kursi terisi, dan unduh laporan CSV (bisa dibuka di Excel).
+
+## Login admin
+
+| Username | Password     |
+|----------|--------------|
+| `ysu70`  | `Bulungan70` |
+
+Kredensial bisa diganti tanpa mengubah kode lewat environment variable `ADMIN_USER` dan `ADMIN_PASS`.
+
+## Menjalankan secara lokal
+
+Hanya butuh **Node.js 18+**, tanpa dependensi tambahan.
+
+```bash
+npm start
+```
+
+Buka http://localhost:3000. Halaman yang tersedia:
+
+| URL        | Halaman                      |
+|------------|------------------------------|
+| `/`        | Info film + form data pemesan |
+| `/seats`   | Pilih tempat duduk           |
+| `/success` | Notifikasi pemesanan berhasil |
+| `/admin`   | Login & dashboard admin      |
+
+Menjalankan tes:
+
+```bash
+npm test
+```
+
+## Konfigurasi (opsional)
+
+| Variabel         | Default        | Keterangan |
+|------------------|----------------|------------|
+| `PORT`           | `3000`         | Port server |
+| `DATA_DIR`       | `./data`       | Folder penyimpanan `bookings.json` |
+| `ADMIN_USER`     | `ysu70`        | Username admin |
+| `ADMIN_PASS`     | `Bulungan70`   | Password admin |
+| `SESSION_SECRET` | dibuat otomatis | Kunci tanda tangan sesi (disimpan di `data/.secret`) |
+
+Data pemesanan disimpan di `data/bookings.json` (tidak ikut ke git). Untuk hosting, gunakan server yang punya penyimpanan disk persisten (VPS, Railway, Render dengan disk, dll.), karena hosting serverless tidak menyimpan file secara permanen.
+
+## Struktur
+
+```
+server.js            Server HTTP + API (Node.js murni)
+public/index.html    Halaman info film
+public/seats.html    Halaman pilih kursi
+public/success.html  Halaman pemesanan berhasil
+public/admin.html    Dashboard admin
+public/css/style.css Tampilan
+public/js/*.js       Logika tiap halaman
+public/img/          Poster, backdrop, dan gambar denah asli
+test/api.test.js     Tes API
+```

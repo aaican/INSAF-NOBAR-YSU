@@ -1,0 +1,14 @@
+{
+  "name": "insaf-nobar-ysu",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Aplikasi pemesanan tiket NOBAR AMAL \"The Sun Gazer\" - CGV fX Sudirman, 26 Des 2026",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
