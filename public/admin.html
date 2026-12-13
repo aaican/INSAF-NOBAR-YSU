@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Dashboard Admin — Nobar The Sun Gazer</title>
+  <meta name="theme-color" content="#141414">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <!-- Login -->
+  <section class="login-page hidden" id="loginView">
+    <div class="login-box">
+      <a class="brand" href="/" style="margin-bottom:1.5rem;display:inline-flex">Nobar YSU</a>
+      <h1>Masuk Admin</h1>
+      <div class="error-msg hidden" id="loginError"></div>
+      <form id="loginForm" novalidate>
+        <div class="field">
+          <label for="username">Username</label>
+          <input class="input" id="username" autocomplete="username" required>
+        </div>
+        <div class="field">
+          <label for="password">Password</label>
+          <input class="input" id="password" type="password" autocomplete="current-password" required>
+        </div>
+        <button class="btn btn-red btn-block" type="submit" id="loginBtn" style="margin-top:.6rem">Masuk</button>
+      </form>
+      <p class="muted" style="font-size:.85rem;margin-top:1.4rem">Halaman ini hanya untuk panitia. <a href="/">Kembali ke halaman film</a></p>
+    </div>
+  </section>
+
+  <!-- Dashboard -->
+  <div class="hidden" id="dashView">
+    <header class="nav solid">
+      <a class="brand" href="/">Nobar YSU <small>Admin</small></a>
+      <nav class="nav-links">
+        <span class="muted hide-sm">Masuk sebagai <b id="adminUser" style="color:#fff"></b></span>
+        <button class="btn btn-outline btn-sm" id="logoutBtn">Keluar</button>
+      </nav>
+    </header>
+
+    <main class="page container" style="padding-bottom:3rem">
+      <h1 style="margin:0 0 .2rem">Laporan Pemesanan Tiket</h1>
+      <p class="muted" style="margin-top:0">NOBAR AMAL "The Sun Gazer" · CGV fX Sudirman · Sabtu, 26 Des 2026 · 09.30 WIB</p>
+
+      <div class="stats" id="stats"></div>
+
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="list" role="tab">Daftar Pemesanan</button>
+        <button class="tab" data-tab="map" role="tab">Denah Kursi</button>
+      </div>
+
+      <section id="tab-list">
+        <div class="toolbar">
+          <input class="input" id="search" type="search" placeholder="Cari nama, WA, kode, kursi…">
+          <select class="select" id="statusFilter" aria-label="Filter status">
+            <option value="">Semua status</option>
+            <option value="pending">Menunggu Pembayaran</option>
+            <option value="paid">Lunas</option>
+            <option value="cancelled">Dibatalkan</option>
+          </select>
+          <button class="btn btn-grey btn-sm" id="refreshBtn">Muat ulang</button>
+          <a class="btn btn-light btn-sm" href="/api/admin/bookings.csv">Unduh CSV / Excel</a>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th><th>Kode</th><th>Nama</th><th>WhatsApp</th><th>Kursi</th>
+                <th>Jml</th><th>Total</th><th>Waktu Pesan</th><th>Status</th><th>Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="tab-map" class="hidden">
+        <div class="seatmap-wrap" id="adminSeatWrap">
+          <div class="seatmap-toolbar">
+            <span class="screen">SCREEN</span>
+            <span class="stage">STAGE</span>
+            <div class="zoom-btns">
+              <button type="button" data-zoom="fit" title="Sesuaikan layar">F</button>
+              <button type="button" data-zoom="in" title="Perbesar">+</button>
+              <button type="button" data-zoom="out" title="Perkecil">-</button>
+            </div>
+          </div>
+          <div class="seatmap-scroll" id="adminSeatScroll"></div>
+        </div>
+        <div class="legend">
+          <span><i style="background:var(--seat)"></i>Kosong</span>
+          <span><i style="background:var(--amber)"></i>Dipesan (menunggu pembayaran)</span>
+          <span><i style="background:#1f9d55"></i>Lunas</span>
+        </div>
+        <p class="muted" style="text-align:center;font-size:.85rem">Klik kursi yang terisi untuk melihat pemesannya.</p>
+      </section>
+    </main>
+  </div>
+
+  <script src="/js/common.js"></script>
+  <script src="/js/admin.js"></script>
+</body>
+</html>

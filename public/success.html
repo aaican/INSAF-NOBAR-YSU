@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pemesanan Berhasil — The Sun Gazer</title>
+  <meta name="theme-color" content="#141414">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <header class="nav solid">
+    <a class="brand" href="/">Nobar YSU <small>Satu Umat</small></a>
+    <nav class="nav-links"><a href="/admin">Admin</a></nav>
+  </header>
+
+  <main class="page container" style="max-width:820px">
+    <div class="steps">
+      <span class="done">✓ Data pemesan</span><span>›</span>
+      <span class="done">✓ Pilih kursi</span><span>›</span>
+      <span class="on">Selesai</span>
+    </div>
+
+    <div id="content"><p class="empty">Memuat data pemesanan…</p></div>
+
+    <!-- Akses admin -->
+    <div class="admin-access">
+      <div>
+        <b>Panitia / Admin</b>
+        <div class="muted" style="font-size:.9rem">Lihat laporan daftar pemesanan tiket (khusus admin).</div>
+      </div>
+      <a class="btn btn-outline" href="/admin">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg>
+        Dashboard Admin
+      </a>
+    </div>
+  </main>
+
+  <script src="/js/common.js"></script>
+  <script src="/js/success.js"></script>
+</body>
+</html>

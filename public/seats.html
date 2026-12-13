@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pilih Tempat Duduk — The Sun Gazer</title>
+  <meta name="theme-color" content="#141414">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <header class="nav solid">
+    <a class="brand" href="/">Nobar YSU <small>Satu Umat</small></a>
+    <nav class="nav-links"><a href="/" id="changeData">Ubah data pemesan</a></nav>
+  </header>
+
+  <main class="page container">
+    <div class="steps">
+      <span class="done">✓ Data pemesan</span><span>›</span>
+      <span class="on">Pilih kursi</span><span>›</span>
+      <span>Selesai</span>
+    </div>
+
+    <div class="film-strip">
+      <img src="/img/poster.webp" alt="">
+      <div>
+        <h1>The Sun Gazer <span class="muted" style="font-weight:400">— Nobar Amal</span></h1>
+        <p>CGV fX Sudirman · Sabtu, 26 Des 2026 · 09.30 WIB · Rp 100.000 / kursi</p>
+      </div>
+      <div class="who muted">Pemesan<b id="whoName">-</b><span id="whoWa"></span></div>
+    </div>
+
+    <p class="muted" style="margin:.2rem 0 1rem">
+      Klik nomor kursi pada denah untuk memilih (maks. <span id="maxSeats">10</span> kursi). Kursi yang sudah dipesan tidak dapat dipilih.
+      Denah diperbarui otomatis.
+    </p>
+
+    <div class="seatmap-wrap" id="seatWrap">
+      <div class="seatmap-toolbar">
+        <button class="help-btn" type="button" title="Klik kursi abu-abu untuk memilih. Kursi bertanda × sudah dipesan." aria-label="Bantuan">?</button>
+        <span class="screen">SCREEN</span>
+        <span class="stage">STAGE</span>
+        <div class="zoom-btns">
+          <button type="button" data-zoom="fit" title="Sesuaikan layar">F</button>
+          <button type="button" data-zoom="in" title="Perbesar">+</button>
+          <button type="button" data-zoom="out" title="Perkecil">-</button>
+        </div>
+      </div>
+      <div class="seatmap-scroll" id="seatScroll"><p class="empty">Memuat denah…</p></div>
+    </div>
+
+    <div class="legend">
+      <span><i style="background:var(--seat)"></i>Tersedia</span>
+      <span><i style="background:var(--red)"></i>Pilihan Anda</span>
+      <span><i style="background:var(--seat-booked);outline:1px solid #555"></i>Sudah dipesan</span>
+      <span><i style="background:#5b8def"></i>Pintu masuk/keluar</span>
+    </div>
+  </main>
+
+  <div class="summary-bar">
+    <div class="seats-picked">
+      <div class="label">Kursi dipilih (<span id="count">0</span>)</div>
+      <div class="value" id="picked">Belum ada</div>
+    </div>
+    <div class="total">
+      <div class="label">Total</div>
+      <div class="value" id="total">Rp 0</div>
+    </div>
+    <button class="btn btn-red" id="bookBtn" disabled>Pesan Sekarang</button>
+  </div>
+
+  <!-- Modal konfirmasi -->
+  <div class="modal-backdrop hidden" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="modal">
+      <div class="modal-head"><button class="modal-close" aria-label="Tutup" data-close>&times;</button></div>
+      <div class="modal-body">
+        <h2 id="confirmTitle">Konfirmasi Pemesanan</h2>
+        <ul class="kv" style="margin:1rem 0 1.3rem" id="confirmList"></ul>
+        <div class="error-msg hidden" id="confirmError"></div>
+        <button class="btn btn-red btn-block" id="confirmBtn">Ya, Pesan Kursi Ini</button>
+        <button class="btn btn-outline btn-block" style="margin-top:.6rem" data-close>Kembali</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/js/common.js"></script>
+  <script src="/js/seats.js"></script>
+</body>
+</html>
