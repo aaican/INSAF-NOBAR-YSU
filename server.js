@@ -9,13 +9,12 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { createStore } = require('./storage');
 
 const PORT = Number(process.env.PORT) || 3000;
 const ROOT = __dirname;
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data');
-const DB_FILE = path.join(DATA_DIR, 'bookings.json');
-const SECRET_FILE = path.join(DATA_DIR, '.secret');
 
 // Kredensial admin (bisa ditimpa lewat environment variable).
 const ADMIN_USER = process.env.ADMIN_USER || 'ysu70';
@@ -69,49 +68,21 @@ const LAYOUT = ROWS.map((row) => ({ row, seats: seatsInRow(row) }));
 const ALL_SEATS = new Set(LAYOUT.flatMap((r) => r.seats.map((n) => `${r.row}${n}`)));
 
 // ---------------------------------------------------------------------------
-// Penyimpanan (file JSON, ditulis secara atomik)
+// Penyimpanan: Upstash Redis jika UPSTASH_REDIS_REST_URL diisi, selain itu file JSON.
 // ---------------------------------------------------------------------------
-fs.mkdirSync(DATA_DIR, { recursive: true });
+const store = createStore({ dataDir: DATA_DIR });
 
-function loadDb() {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
-    if (parsed && Array.isArray(parsed.bookings)) return parsed;
-  } catch (err) {
-    if (err.code !== 'ENOENT') {
-      console.error('Gagal membaca database, membuat cadangan:', err.message);
-      try { fs.copyFileSync(DB_FILE, `${DB_FILE}.corrupt-${Date.now()}`); } catch (_) { /* abaikan */ }
-    }
+let SECRET = null;
+let initPromise = null;
+/** Siapkan database & kunci sesi sekali per server (dipanggil sebelum tiap request API). */
+function ensureReady() {
+  if (!initPromise) {
+    initPromise = (async () => {
+      await store.init();
+      SECRET = process.env.SESSION_SECRET || await store.getSecret();
+    })().catch((err) => { initPromise = null; throw err; });
   }
-  return { bookings: [] };
-}
-
-let db = loadDb();
-
-function saveDb() {
-  const tmp = `${DB_FILE}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
-  fs.renameSync(tmp, DB_FILE);
-}
-
-function loadSecret() {
-  if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
-  try {
-    return fs.readFileSync(SECRET_FILE, 'utf8').trim();
-  } catch (_) {
-    const s = crypto.randomBytes(32).toString('hex');
-    fs.writeFileSync(SECRET_FILE, s, { mode: 0o600 });
-    return s;
-  }
-}
-const SECRET = loadSecret();
-
-function bookedSeatSet() {
-  const set = new Set();
-  for (const b of db.bookings) {
-    if (b.status !== 'cancelled') b.seats.forEach((s) => set.add(s));
-  }
-  return set;
+  return initPromise;
 }
 
 // ---------------------------------------------------------------------------
@@ -167,14 +138,14 @@ function normalizeWhatsapp(raw) {
   return d;
 }
 
-function newBookingCode() {
+async function newBookingCode() {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let code;
   do {
     code = 'SG-';
     const bytes = crypto.randomBytes(6);
     for (const byte of bytes) code += alphabet[byte % alphabet.length];
-  } while (db.bookings.some((b) => b.code === code));
+  } while (await store.codeExists(code));
   return code;
 }
 
@@ -324,7 +295,7 @@ async function handleApi(req, res, url) {
 
   // --- Publik ---------------------------------------------------------------
   if (method === 'GET' && pathname === '/api/event') {
-    const booked = bookedSeatSet();
+    const booked = await store.bookedSeats();
     return json(res, 200, {
       event: EVENT,
       layout: LAYOUT,
@@ -334,7 +305,7 @@ async function handleApi(req, res, url) {
   }
 
   if (method === 'GET' && pathname === '/api/seats') {
-    const booked = [...bookedSeatSet()];
+    const booked = [...await store.bookedSeats()];
     return json(res, 200, { booked, totalSeats: ALL_SEATS.size, availableSeats: ALL_SEATS.size - booked.length });
   }
 
@@ -364,19 +335,8 @@ async function handleApi(req, res, url) {
     const invalid = seats.filter((s) => !ALL_SEATS.has(s));
     if (invalid.length) return json(res, 400, { error: `Kursi tidak dikenal: ${invalid.join(', ')}` });
 
-    // Node.js berjalan single-thread: pengecekan + penyimpanan di bawah ini
-    // terjadi tanpa jeda, sehingga dua pemesan tidak bisa mendapat kursi yang sama.
-    const booked = bookedSeatSet();
-    const taken = seats.filter((s) => booked.has(s));
-    if (taken.length) {
-      return json(res, 409, {
-        error: `Maaf, kursi ${taken.join(', ')} baru saja dipesan orang lain. Silakan pilih kursi lain.`,
-        taken,
-      });
-    }
-
     const booking = {
-      code: newBookingCode(),
+      code: await newBookingCode(),
       name: customer.name,
       whatsapp: customer.whatsapp,
       seats: seats.sort(seatSort),
@@ -384,16 +344,24 @@ async function handleApi(req, res, url) {
       status: 'pending', // pending = menunggu pembayaran, paid = lunas, cancelled = dibatalkan
       createdAt: new Date().toISOString(),
     };
-    db.bookings.push(booking);
-    saveDb();
-    return json(res, 201, { booking: publicBooking(booking) });
+    // Penyimpanan menjamin satu kursi hanya bisa dimiliki satu pemesanan aktif
+    // (file: dicek tanpa jeda; Redis: skrip Lua yang berjalan utuh tanpa disela).
+    const result = await store.createBooking(booking);
+    if (result.taken) {
+      const taken = result.taken.sort(seatSort);
+      return json(res, 409, {
+        error: `Maaf, kursi ${taken.join(', ')} baru saja dipesan orang lain. Silakan pilih kursi lain.`,
+        taken,
+      });
+    }
+    return json(res, 201, { booking: publicBooking(result.booking) });
   }
 
   // Detail pemesanan untuk halaman sukses (hanya pemilik token)
   let m = pathname.match(/^\/api\/bookings\/([A-Z0-9-]{4,20})$/);
   if (method === 'GET' && m) {
     const customer = customerFrom(req);
-    const booking = db.bookings.find((b) => b.code === m[1]);
+    const booking = customer ? await store.getBooking(m[1]) : null;
     if (!customer || !booking || booking.whatsapp !== customer.whatsapp) {
       return json(res, 404, { error: 'Pemesanan tidak ditemukan.' });
     }
@@ -432,11 +400,12 @@ async function handleApi(req, res, url) {
     if (method === 'GET' && pathname === '/api/admin/me') return json(res, 200, { user: ADMIN_USER });
 
     if (method === 'GET' && pathname === '/api/admin/bookings') {
-      const active = db.bookings.filter((b) => b.status !== 'cancelled');
+      const all = await store.listBookings();
+      const active = all.filter((b) => b.status !== 'cancelled');
       const paid = active.filter((b) => b.status === 'paid');
       const seatsSold = active.reduce((n, b) => n + b.seats.length, 0);
       return json(res, 200, {
-        bookings: db.bookings.map(publicBooking).reverse(),
+        bookings: all.map(publicBooking).reverse(),
         layout: LAYOUT,
         stats: {
           totalBookings: active.length,
@@ -446,7 +415,7 @@ async function handleApi(req, res, url) {
           revenue: active.reduce((n, b) => n + b.total, 0),
           revenuePaid: paid.reduce((n, b) => n + b.total, 0),
           paidBookings: paid.length,
-          cancelledBookings: db.bookings.length - active.length,
+          cancelledBookings: all.length - active.length,
         },
       });
     }
@@ -455,7 +424,7 @@ async function handleApi(req, res, url) {
       const header = ['Kode', 'Nama', 'WhatsApp', 'Kursi', 'Jumlah', 'Total (Rp)', 'Status', 'Waktu Pesan'];
       const statusLabel = { pending: 'Menunggu Pembayaran', paid: 'Lunas', cancelled: 'Dibatalkan' };
       const lines = [header.map(csvCell).join(',')];
-      for (const b of db.bookings) {
+      for (const b of await store.listBookings()) {
         lines.push([
           b.code, b.name, `+${b.whatsapp}`, b.seats.join(' '), b.seats.length, b.total,
           statusLabel[b.status] || b.status, new Date(b.createdAt).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }),
@@ -470,23 +439,16 @@ async function handleApi(req, res, url) {
 
     m = pathname.match(/^\/api\/admin\/bookings\/([A-Z0-9-]{4,20})$/);
     if (method === 'PATCH' && m) {
-      const booking = db.bookings.find((b) => b.code === m[1]);
-      if (!booking) return json(res, 404, { error: 'Pemesanan tidak ditemukan.' });
       const body = await readJson(req);
       if (!['pending', 'paid', 'cancelled'].includes(body.status)) {
         return json(res, 400, { error: 'Status tidak valid.' });
       }
-      if (booking.status === 'cancelled' && body.status !== 'cancelled') {
-        // Mengaktifkan kembali: pastikan kursinya belum dipesan orang lain.
-        const booked = bookedSeatSet();
-        const taken = booking.seats.filter((s) => booked.has(s));
-        if (taken.length) {
-          return json(res, 409, { error: `Tidak bisa diaktifkan: kursi ${taken.join(', ')} sudah dipesan orang lain.` });
-        }
+      const result = await store.updateStatus(m[1], body.status);
+      if (result.notFound) return json(res, 404, { error: 'Pemesanan tidak ditemukan.' });
+      if (result.taken) {
+        return json(res, 409, { error: `Tidak bisa diaktifkan: kursi ${result.taken.sort(seatSort).join(', ')} sudah dipesan orang lain.` });
       }
-      booking.status = body.status;
-      booking.updatedAt = new Date().toISOString();
-      saveDb();
+      const booking = result.booking;
       return json(res, 200, { booking: publicBooking(booking) });
     }
   }
@@ -506,6 +468,7 @@ const server = http.createServer(async (req, res) => {
         try { originHost = new URL(req.headers.origin).host; } catch (_) { /* abaikan */ }
         if (originHost !== host) return json(res, 403, { error: 'Origin tidak diizinkan.' });
       }
+      await ensureReady();
       return await handleApi(req, res, url);
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method Not Allowed');
@@ -519,8 +482,8 @@ const server = http.createServer(async (req, res) => {
 
 if (require.main === module) {
   server.listen(PORT, () => {
-    console.log(`Nobar "The Sun Gazer" berjalan di http://localhost:${PORT}`);
+    console.log(`Nobar "The Sun Gazer" berjalan di http://localhost:${PORT} (penyimpanan: ${store.kind})`);
   });
 }
 
-module.exports = { server, normalizeWhatsapp, LAYOUT, ALL_SEATS };
+module.exports = { server, store, normalizeWhatsapp, LAYOUT, ALL_SEATS };
