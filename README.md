@@ -51,30 +51,14 @@ npm test
 | `DATA_DIR`       | `./data`       | Folder penyimpanan `bookings.json` |
 | `ADMIN_USER`     | `ysu70`        | Username admin |
 | `ADMIN_PASS`     | `Bulungan70`   | Password admin |
-| `UPSTASH_REDIS_REST_URL` | kosong | Alamat REST Upstash Redis. Jika diisi (bersama token), data disimpan di Redis. |
-| `UPSTASH_REDIS_REST_TOKEN` | kosong | Token REST Upstash Redis |
-| `REDIS_PREFIX` | `nobar:` | Awalan nama kunci di Redis |
-| `SESSION_SECRET` | dibuat otomatis | Kunci tanda tangan sesi (disimpan di Redis, atau di `data/.secret` saat memakai file) |
+| `SESSION_SECRET` | dibuat otomatis | Kunci tanda tangan sesi (disimpan di `data/.secret`) |
 
-## Penyimpanan data
-
-- **Dengan Upstash Redis** (wajib untuk Vercel): isi `UPSTASH_REDIS_REST_URL` dan `UPSTASH_REDIS_REST_TOKEN` (otomatis tersedia bila database Upstash dihubungkan ke proyek Vercel). Pemesanan kursi dijalankan sebagai skrip Lua di Redis, yang berjalan utuh tanpa disela, sehingga satu kursi tidak mungkin terjual dua kali walaupun Vercel menjalankan banyak server sekaligus.
-- **Tanpa variabel tersebut**: data disimpan di `data/bookings.json` (tidak ikut ke git). Cara ini hanya cocok untuk satu server dengan disk permanen (VPS/lokal).
-
-Kunci yang dipakai di Redis: `nobar:seats` (kursi → kode pesanan), `nobar:booking:<kode>` (data pesanan), `nobar:bookings` (urutan pesanan), dan `nobar:secret` (kunci sesi).
-
-Menguji mode Redis secara lokal (butuh `redis-server`):
-
-```bash
-redis-server --port 6390 --daemonize yes
-TEST_REDIS_PORT=6390 npm test
-```
+Data pemesanan disimpan di `data/bookings.json` (tidak ikut ke git). Untuk hosting, gunakan server yang punya penyimpanan disk persisten (VPS, Railway, Render dengan disk, dll.), karena hosting serverless tidak menyimpan file secara permanen.
 
 ## Struktur
 
 ```
 server.js            Server HTTP + API (Node.js murni)
-storage.js           Penyimpanan data (Upstash Redis atau file JSON)
 public/index.html    Halaman info film
 public/seats.html    Halaman pilih kursi
 public/success.html  Halaman pemesanan berhasil
@@ -83,5 +67,4 @@ public/css/style.css Tampilan
 public/js/*.js       Logika tiap halaman
 public/img/          Poster, backdrop, dan gambar denah asli
 test/api.test.js     Tes API
-test/upstash-shim.js Tiruan REST API Upstash untuk tes lokal
 ```
