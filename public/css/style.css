@@ -80,7 +80,7 @@ button, input { font: inherit; }
 }
 .hero-backdrop {
   position: absolute; inset: 0 0 0 auto; width: min(70%, 980px); z-index: -2;
-  background: url("/img/cover.webp") right top / auto 100% no-repeat;
+  background: url("/img/backdrop.jpg") center 20% / cover no-repeat;
 }
 .hero::before {
   content: ""; position: absolute; inset: 0; z-index: -1;
@@ -177,7 +177,7 @@ button, input { font: inherit; }
 }
 .modal-head {
   position: relative; height: 150px;
-  background: linear-gradient(0deg, var(--bg-2) 0%, rgba(24,24,24,0) 70%), url("/img/cover.webp") center 12% / cover;
+  background: linear-gradient(0deg, var(--bg-2) 0%, rgba(24,24,24,0) 70%), url("/img/backdrop.jpg") center 18% / cover;
 }
 .modal-close {
   position: absolute; top: .7rem; right: .7rem; width: 2.2rem; height: 2.2rem; border-radius: 50%;
@@ -336,7 +336,7 @@ button, input { font: inherit; }
 /* ---------- Admin ---------- */
 .login-page {
   min-height: 100vh; display: grid; place-items: center; padding: 1rem;
-  background: linear-gradient(rgba(0,0,0,.55), rgba(0,0,0,.85)), url("/img/cover.webp") center / cover;
+  background: linear-gradient(rgba(0,0,0,.55), rgba(0,0,0,.85)), url("/img/backdrop.jpg") center / cover;
 }
 .login-box { width: min(420px, 100%); background: rgba(0,0,0,.78); padding: 2.6rem 2.4rem; border-radius: 6px; }
 .login-box h1 { margin: 0 0 1.4rem; font-size: 1.9rem; }
@@ -365,7 +365,7 @@ tr.cancelled td:last-child, tr.cancelled td:nth-last-child(2) { text-decoration:
 @media (max-width: 860px) {
   .details-grid { grid-template-columns: 1fr; gap: 1.5rem; }
   .hero { min-height: 92vh; align-items: flex-end; padding-bottom: 2rem; }
-  .hero-backdrop { width: 100%; background-size: 135% auto; background-position: 70% 3.5rem; }
+  .hero-backdrop { width: 100%; background-position: center 10%; }
   .hero::before {
     background: linear-gradient(0deg, var(--bg) 25%, rgba(20,20,20,.7) 55%, rgba(20,20,20,.15) 100%);
   }
