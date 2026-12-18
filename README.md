@@ -22,9 +22,10 @@ Kredensial bisa diganti tanpa mengubah kode lewat environment variable `ADMIN_US
 
 ## Menjalankan secara lokal
 
-Hanya butuh **Node.js 18+**, tanpa dependensi tambahan.
+Butuh **Node.js 18+**.
 
 ```bash
+npm install
 npm start
 ```
 
@@ -51,14 +52,21 @@ npm test
 | `DATA_DIR`       | `./data`       | Folder penyimpanan `bookings.json` |
 | `ADMIN_USER`     | `ysu70`        | Username admin |
 | `ADMIN_PASS`     | `Bulungan70`   | Password admin |
-| `SESSION_SECRET` | dibuat otomatis | Kunci tanda tangan sesi (disimpan di `data/.secret`) |
+| `DATABASE_URL` / `POSTGRES_URL` | kosong | Alamat database PostgreSQL (mis. Neon). Jika diisi, data disimpan di database. |
+| `SESSION_SECRET` | dibuat otomatis | Kunci tanda tangan sesi (disimpan di database, atau di `data/.secret` saat memakai file) |
 
-Data pemesanan disimpan di `data/bookings.json` (tidak ikut ke git). Untuk hosting, gunakan server yang punya penyimpanan disk persisten (VPS, Railway, Render dengan disk, dll.), karena hosting serverless tidak menyimpan file secara permanen.
+## Penyimpanan data
+
+- **Dengan `DATABASE_URL`** (wajib untuk Vercel): data disimpan di PostgreSQL/Neon. Tabel `bookings`, `booked_seats` dan `app_settings` dibuat otomatis saat pertama kali dipakai. Setiap kursi menjadi kunci unik di `booked_seats`, sehingga satu kursi tidak mungkin terjual dua kali, sekalipun Vercel menjalankan beberapa server sekaligus.
+- **Tanpa `DATABASE_URL`**: data disimpan di `data/bookings.json` (tidak ikut ke git). Cara ini hanya cocok untuk satu server dengan disk permanen (VPS/lokal).
+
+Di Vercel, pastikan database Neon terhubung ke proyek sehingga variabel `DATABASE_URL` tersedia untuk Production, lalu deploy ulang.
 
 ## Struktur
 
 ```
-server.js            Server HTTP + API (Node.js murni)
+server.js            Server HTTP + API
+storage.js           Penyimpanan data (PostgreSQL/Neon atau file JSON)
 public/index.html    Halaman info film
 public/seats.html    Halaman pilih kursi
 public/success.html  Halaman pemesanan berhasil
