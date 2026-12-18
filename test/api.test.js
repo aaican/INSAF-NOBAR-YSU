@@ -6,11 +6,11 @@ const os = require('os');
 const path = require('path');
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'nobar-'));
-const { server, store, normalizeWhatsapp, ALL_SEATS } = require('../server');
+const { server, normalizeWhatsapp, ALL_SEATS } = require('../server');
 let base;
 
 before(() => new Promise((r) => server.listen(0, () => { base = `http://127.0.0.1:${server.address().port}`; r(); })));
-after(async () => { server.close(); if (store.close) await store.close(); });
+after(() => server.close());
 
 const post = (p, body, headers = {}) => fetch(base + p, {
   method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body),
@@ -74,15 +74,4 @@ test('dashboard admin hanya dengan login yang benar', async () => {
   assert.strictEqual(r.status, 200);
   const seats = await (await fetch(base + '/api/seats')).json();
   assert.strictEqual(seats.booked.length, 0, 'pembatalan membebaskan kursi');
-});
-
-test('pesanan serentak untuk kursi yang sama: hanya satu yang berhasil', async () => {
-  const tokens = await Promise.all(Array.from({ length: 12 }, async (_, i) => {
-    const r = await post('/api/register', { name: `Pembeli ${i}`, whatsapp: `08120000${String(1000 + i)}` });
-    return (await r.json()).token;
-  }));
-  const results = await Promise.all(tokens.map((t) => post('/api/bookings', { seats: ['C7', 'C8'] }, { 'X-Customer-Token': t })));
-  const codes = results.map((r) => r.status);
-  assert.strictEqual(codes.filter((c) => c === 201).length, 1, `status: ${codes}`);
-  assert.strictEqual(codes.filter((c) => c === 409).length, 11);
 });

@@ -9,12 +9,13 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { createStore } = require('./storage');
 
 const PORT = Number(process.env.PORT) || 3000;
 const ROOT = __dirname;
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data');
+const DB_FILE = path.join(DATA_DIR, 'bookings.json');
+const SECRET_FILE = path.join(DATA_DIR, '.secret');
 
 // Kredensial admin (bisa ditimpa lewat environment variable).
 const ADMIN_USER = process.env.ADMIN_USER || 'ysu70';
@@ -68,21 +69,49 @@ const LAYOUT = ROWS.map((row) => ({ row, seats: seatsInRow(row) }));
 const ALL_SEATS = new Set(LAYOUT.flatMap((r) => r.seats.map((n) => `${r.row}${n}`)));
 
 // ---------------------------------------------------------------------------
-// Penyimpanan: PostgreSQL/Neon jika DATABASE_URL diisi, selain itu file JSON.
+// Penyimpanan (file JSON, ditulis secara atomik)
 // ---------------------------------------------------------------------------
-const store = createStore({ dataDir: DATA_DIR });
+fs.mkdirSync(DATA_DIR, { recursive: true });
 
-let SECRET = null;
-let initPromise = null;
-/** Siapkan database & kunci sesi sekali per server (dipanggil sebelum tiap request API). */
-function ensureReady() {
-  if (!initPromise) {
-    initPromise = (async () => {
-      await store.init();
-      SECRET = process.env.SESSION_SECRET || await store.getSecret();
-    })().catch((err) => { initPromise = null; throw err; });
+function loadDb() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+    if (parsed && Array.isArray(parsed.bookings)) return parsed;
+  } catch (err) {
+    if (err.code !== 'ENOENT') {
+      console.error('Gagal membaca database, membuat cadangan:', err.message);
+      try { fs.copyFileSync(DB_FILE, `${DB_FILE}.corrupt-${Date.now()}`); } catch (_) { /* abaikan */ }
+    }
   }
-  return initPromise;
+  return { bookings: [] };
+}
+
+let db = loadDb();
+
+function saveDb() {
+  const tmp = `${DB_FILE}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
+  fs.renameSync(tmp, DB_FILE);
+}
+
+function loadSecret() {
+  if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
+  try {
+    return fs.readFileSync(SECRET_FILE, 'utf8').trim();
+  } catch (_) {
+    const s = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(SECRET_FILE, s, { mode: 0o600 });
+    return s;
+  }
+}
+const SECRET = loadSecret();
+
+function bookedSeatSet() {
+  const set = new Set();
+  for (const b of db.bookings) {
+    if (b.status !== 'cancelled') b.seats.forEach((s) => set.add(s));
+  }
+  return set;
 }
 
 // ---------------------------------------------------------------------------
@@ -138,14 +167,14 @@ function normalizeWhatsapp(raw) {
   return d;
 }
 
-async function newBookingCode() {
+function newBookingCode() {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let code;
   do {
     code = 'SG-';
     const bytes = crypto.randomBytes(6);
     for (const byte of bytes) code += alphabet[byte % alphabet.length];
-  } while (await store.codeExists(code));
+  } while (db.bookings.some((b) => b.code === code));
   return code;
 }
 
@@ -295,7 +324,7 @@ async function handleApi(req, res, url) {
 
   // --- Publik ---------------------------------------------------------------
   if (method === 'GET' && pathname === '/api/event') {
-    const booked = await store.bookedSeats();
+    const booked = bookedSeatSet();
     return json(res, 200, {
       event: EVENT,
       layout: LAYOUT,
@@ -305,7 +334,7 @@ async function handleApi(req, res, url) {
   }
 
   if (method === 'GET' && pathname === '/api/seats') {
-    const booked = [...await store.bookedSeats()];
+    const booked = [...bookedSeatSet()];
     return json(res, 200, { booked, totalSeats: ALL_SEATS.size, availableSeats: ALL_SEATS.size - booked.length });
   }
 
@@ -335,8 +364,19 @@ async function handleApi(req, res, url) {
     const invalid = seats.filter((s) => !ALL_SEATS.has(s));
     if (invalid.length) return json(res, 400, { error: `Kursi tidak dikenal: ${invalid.join(', ')}` });
 
+    // Node.js berjalan single-thread: pengecekan + penyimpanan di bawah ini
+    // terjadi tanpa jeda, sehingga dua pemesan tidak bisa mendapat kursi yang sama.
+    const booked = bookedSeatSet();
+    const taken = seats.filter((s) => booked.has(s));
+    if (taken.length) {
+      return json(res, 409, {
+        error: `Maaf, kursi ${taken.join(', ')} baru saja dipesan orang lain. Silakan pilih kursi lain.`,
+        taken,
+      });
+    }
+
     const booking = {
-      code: await newBookingCode(),
+      code: newBookingCode(),
       name: customer.name,
       whatsapp: customer.whatsapp,
       seats: seats.sort(seatSort),
@@ -344,24 +384,16 @@ async function handleApi(req, res, url) {
       status: 'pending', // pending = menunggu pembayaran, paid = lunas, cancelled = dibatalkan
       createdAt: new Date().toISOString(),
     };
-    // Penyimpanan menjamin satu kursi hanya bisa dimiliki satu pemesanan aktif
-    // (file: dicek tanpa jeda; PostgreSQL: PRIMARY KEY per kursi dalam transaksi).
-    const result = await store.createBooking(booking);
-    if (result.taken) {
-      const taken = result.taken.sort(seatSort);
-      return json(res, 409, {
-        error: `Maaf, kursi ${taken.join(', ')} baru saja dipesan orang lain. Silakan pilih kursi lain.`,
-        taken,
-      });
-    }
-    return json(res, 201, { booking: publicBooking(result.booking) });
+    db.bookings.push(booking);
+    saveDb();
+    return json(res, 201, { booking: publicBooking(booking) });
   }
 
   // Detail pemesanan untuk halaman sukses (hanya pemilik token)
   let m = pathname.match(/^\/api\/bookings\/([A-Z0-9-]{4,20})$/);
   if (method === 'GET' && m) {
     const customer = customerFrom(req);
-    const booking = customer ? await store.getBooking(m[1]) : null;
+    const booking = db.bookings.find((b) => b.code === m[1]);
     if (!customer || !booking || booking.whatsapp !== customer.whatsapp) {
       return json(res, 404, { error: 'Pemesanan tidak ditemukan.' });
     }
@@ -400,12 +432,11 @@ async function handleApi(req, res, url) {
     if (method === 'GET' && pathname === '/api/admin/me') return json(res, 200, { user: ADMIN_USER });
 
     if (method === 'GET' && pathname === '/api/admin/bookings') {
-      const all = await store.listBookings();
-      const active = all.filter((b) => b.status !== 'cancelled');
+      const active = db.bookings.filter((b) => b.status !== 'cancelled');
       const paid = active.filter((b) => b.status === 'paid');
       const seatsSold = active.reduce((n, b) => n + b.seats.length, 0);
       return json(res, 200, {
-        bookings: all.map(publicBooking).reverse(),
+        bookings: db.bookings.map(publicBooking).reverse(),
         layout: LAYOUT,
         stats: {
           totalBookings: active.length,
@@ -415,7 +446,7 @@ async function handleApi(req, res, url) {
           revenue: active.reduce((n, b) => n + b.total, 0),
           revenuePaid: paid.reduce((n, b) => n + b.total, 0),
           paidBookings: paid.length,
-          cancelledBookings: all.length - active.length,
+          cancelledBookings: db.bookings.length - active.length,
         },
       });
     }
@@ -424,7 +455,7 @@ async function handleApi(req, res, url) {
       const header = ['Kode', 'Nama', 'WhatsApp', 'Kursi', 'Jumlah', 'Total (Rp)', 'Status', 'Waktu Pesan'];
       const statusLabel = { pending: 'Menunggu Pembayaran', paid: 'Lunas', cancelled: 'Dibatalkan' };
       const lines = [header.map(csvCell).join(',')];
-      for (const b of await store.listBookings()) {
+      for (const b of db.bookings) {
         lines.push([
           b.code, b.name, `+${b.whatsapp}`, b.seats.join(' '), b.seats.length, b.total,
           statusLabel[b.status] || b.status, new Date(b.createdAt).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }),
@@ -439,16 +470,23 @@ async function handleApi(req, res, url) {
 
     m = pathname.match(/^\/api\/admin\/bookings\/([A-Z0-9-]{4,20})$/);
     if (method === 'PATCH' && m) {
+      const booking = db.bookings.find((b) => b.code === m[1]);
+      if (!booking) return json(res, 404, { error: 'Pemesanan tidak ditemukan.' });
       const body = await readJson(req);
       if (!['pending', 'paid', 'cancelled'].includes(body.status)) {
         return json(res, 400, { error: 'Status tidak valid.' });
       }
-      const result = await store.updateStatus(m[1], body.status);
-      if (result.notFound) return json(res, 404, { error: 'Pemesanan tidak ditemukan.' });
-      if (result.taken) {
-        return json(res, 409, { error: `Tidak bisa diaktifkan: kursi ${result.taken.sort(seatSort).join(', ')} sudah dipesan orang lain.` });
+      if (booking.status === 'cancelled' && body.status !== 'cancelled') {
+        // Mengaktifkan kembali: pastikan kursinya belum dipesan orang lain.
+        const booked = bookedSeatSet();
+        const taken = booking.seats.filter((s) => booked.has(s));
+        if (taken.length) {
+          return json(res, 409, { error: `Tidak bisa diaktifkan: kursi ${taken.join(', ')} sudah dipesan orang lain.` });
+        }
       }
-      const booking = result.booking;
+      booking.status = body.status;
+      booking.updatedAt = new Date().toISOString();
+      saveDb();
       return json(res, 200, { booking: publicBooking(booking) });
     }
   }
@@ -468,7 +506,6 @@ const server = http.createServer(async (req, res) => {
         try { originHost = new URL(req.headers.origin).host; } catch (_) { /* abaikan */ }
         if (originHost !== host) return json(res, 403, { error: 'Origin tidak diizinkan.' });
       }
-      await ensureReady();
       return await handleApi(req, res, url);
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, 'Method Not Allowed');
@@ -482,8 +519,8 @@ const server = http.createServer(async (req, res) => {
 
 if (require.main === module) {
   server.listen(PORT, () => {
-    console.log(`Nobar "The Sun Gazer" berjalan di http://localhost:${PORT} (penyimpanan: ${store.kind})`);
+    console.log(`Nobar "The Sun Gazer" berjalan di http://localhost:${PORT}`);
   });
 }
 
-module.exports = { server, store, normalizeWhatsapp, LAYOUT, ALL_SEATS };
+module.exports = { server, normalizeWhatsapp, LAYOUT, ALL_SEATS };
